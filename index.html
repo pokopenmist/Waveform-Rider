@@ -1,0 +1,1386 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Waveform Rider</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@300;500;700&display=swap');
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Rajdhani', sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+            overflow: hidden;
+            color: #e0e0e0;
+            -webkit-user-select: none; user-select: none;
+            touch-action: none;
+        }
+
+        #container { position: relative; width: 100vw; height: 100vh; }
+        canvas { display: block; }
+
+        .grid-glow {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background:
+                radial-gradient(ellipse at 20% 80%, rgba(255,0,229,0.10) 0%, transparent 50%),
+                radial-gradient(ellipse at 80% 20%, rgba(0,245,255,0.10) 0%, transparent 50%);
+            pointer-events: none; z-index: 2;
+        }
+
+        .ui-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; z-index: 3;
+        }
+
+        /* Header */
+        .header {
+            position: absolute; top: 20px; left: 50%;
+            transform: translateX(-50%); text-align: center; pointer-events: none;
+        }
+        .title {
+            font-family: 'Orbitron', sans-serif; font-size: 2.2rem; font-weight: 900;
+            background: linear-gradient(135deg, #ff00e5 0%, #00f5ff 50%, #00ff9d 100%);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+            background-clip: text; letter-spacing: 0.3em; margin-bottom: 4px;
+        }
+        .subtitle { font-size: 0.8rem; color: #888; letter-spacing: 0.5em; text-transform: uppercase; }
+
+        /* Stats */
+        .stats-panel {
+            position: absolute; top: 100px; left: 20px;
+            background: rgba(10,10,20,0.85); border: 1px solid rgba(255,0,229,0.3);
+            border-radius: 12px; padding: 15px; min-width: 135px; backdrop-filter: blur(10px);
+            pointer-events: auto;
+        }
+        .stat-item { margin-bottom: 12px; }
+        .stat-item:last-child { margin-bottom: 0; }
+        .stat-label { font-size: 0.7rem; color: #ff00e5; text-transform: uppercase; letter-spacing: 0.2em; margin-bottom: 3px; }
+        .stat-value { font-family: 'Orbitron', sans-serif; font-size: 1.4rem; font-weight: 700; color: #fff; }
+        .stat-value.best { color: #ffaa00; }
+        .stat-value.dist { color: #00ff9d; }
+        .stat-value.nodes { color: #00f5ff; }
+
+        /* Resonance meter */
+        .res-panel {
+            position: absolute; top: 100px; left: 50%;
+            transform: translateX(-50%); text-align: center; pointer-events: none;
+        }
+        .res-label { font-size: 0.68rem; color: #00f5ff; letter-spacing: 0.3em; text-transform: uppercase; margin-bottom: 5px; }
+        .res-cells { display: flex; gap: 5px; justify-content: center; }
+        .res-cell {
+            width: 26px; height: 10px; border-radius: 3px;
+            border: 1px solid rgba(255,255,255,0.25);
+            background: rgba(10,10,20,0.7);
+            transition: all 0.25s ease;
+        }
+        .res-cell.on {
+            border-color: transparent;
+            background: linear-gradient(90deg, #00f5ff, #ff00e5);
+            box-shadow: 0 0 12px rgba(0,245,255,0.7);
+        }
+        .streak {
+            margin-top: 8px; font-family: 'Orbitron', sans-serif; font-size: 0.95rem; font-weight: 700;
+            color: #00ff9d; letter-spacing: 0.2em;
+            text-shadow: 0 0 18px rgba(0,255,157,0.8);
+            opacity: 0; transition: opacity 0.3s ease;
+        }
+        .streak.show { opacity: 1; }
+
+        /* Help */
+        .help-panel {
+            position: absolute; top: 100px; right: 20px;
+            background: rgba(10,10,20,0.85); border: 1px solid rgba(0,245,255,0.3);
+            border-radius: 12px; padding: 18px; max-width: 220px; backdrop-filter: blur(10px);
+            pointer-events: auto;
+        }
+        .help-title { font-family: 'Orbitron', sans-serif; font-size: 0.9rem; color: #00f5ff; margin-bottom: 12px; letter-spacing: 0.1em; }
+        .help-item { font-size: 0.8rem; color: #aaa; margin-bottom: 8px; line-height: 1.45; }
+        .help-item span { color: #fff; font-weight: 500; }
+        .help-sep { border: none; border-top: 1px solid rgba(255,255,255,0.12); margin: 10px 0; }
+        .legend-item { font-size: 0.76rem; color: #aaa; margin-bottom: 5px; }
+        .legend-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+
+        /* Hint */
+        .hint {
+            position: absolute; bottom: 120px; left: 50%; transform: translateX(-50%);
+            font-size: 1.0rem; color: #fce; letter-spacing: 0.12em; text-align: center;
+            text-shadow: 0 0 18px rgba(255,0,229,0.7);
+            opacity: 0; transition: opacity 0.5s ease; pointer-events: none; white-space: nowrap;
+        }
+        .hint.show { opacity: 1; }
+
+        /* Seed chip */
+        .seed-chip {
+            position: absolute; bottom: 20px; left: 20px;
+            font-family: 'Orbitron', sans-serif; font-size: 0.75rem; color: #8af;
+            background: rgba(10,10,20,0.75); border: 1px solid rgba(0,245,255,0.25);
+            border-radius: 16px; padding: 7px 16px; letter-spacing: 0.15em;
+            pointer-events: auto;
+        }
+
+        /* Bottom controls */
+        .controls-panel {
+            position: absolute; bottom: 20px; left: 50%;
+            transform: translateX(-50%); display: none; gap: 15px; pointer-events: auto;
+        }
+        .controls-panel.show { display: flex; }
+        .btn {
+            font-family: 'Orbitron', sans-serif; font-size: 0.85rem; font-weight: 700;
+            padding: 12px 30px; border: none; border-radius: 8px; cursor: pointer;
+            text-transform: uppercase; letter-spacing: 0.15em; transition: all 0.3s ease;
+        }
+        .btn-primary { background: linear-gradient(135deg, #ff00e5 0%, #aa00ff 100%); color: #fff; }
+        .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 10px 30px rgba(255,0,229,0.4); }
+        .btn-secondary { background: transparent; color: #00f5ff; border: 1px solid rgba(0,245,255,0.5); }
+        .btn-secondary:hover { background: rgba(0,245,255,0.1); border-color: #00f5ff; }
+
+        /* Mute */
+        .mute-btn {
+            position: absolute; top: 20px; right: 20px; width: 44px; height: 44px;
+            border-radius: 50%; border: 1px solid rgba(255,0,229,0.4);
+            background: rgba(10,10,20,0.7); color: #ff00e5; font-size: 1.1rem;
+            cursor: pointer; pointer-events: auto; transition: all 0.3s ease;
+        }
+        .mute-btn:hover { background: rgba(255,0,229,0.15); }
+
+        /* Start screen */
+        .start-screen {
+            position: absolute; top: 50%; left: 50%;
+            transform: translate(-50%, -50%); text-align: center; pointer-events: auto;
+        }
+        .big-btn {
+            font-family: 'Orbitron', sans-serif; font-size: 1.4rem; font-weight: 900;
+            padding: 20px 60px; border: none; border-radius: 12px; cursor: pointer;
+            background: linear-gradient(135deg, #ff00e5, #00f5ff); color: #000;
+            letter-spacing: 0.2em; transition: all 0.3s ease;
+            box-shadow: 0 0 40px rgba(255,0,229,0.4);
+        }
+        .big-btn:hover { transform: translateY(-3px); box-shadow: 0 15px 50px rgba(255,0,229,0.6); }
+        .start-hint { font-size: 0.95rem; color: #8aa; margin-top: 15px; letter-spacing: 0.15em; line-height: 1.8; }
+        .start-seed { font-family: 'Orbitron', sans-serif; font-size: 0.8rem; color: #8af; margin-top: 12px; letter-spacing: 0.2em; }
+
+        /* Game over */
+        .game-message {
+            position: absolute; top: 50%; left: 50%;
+            transform: translate(-50%, -50%); text-align: center;
+            pointer-events: auto; display: none;
+        }
+        .game-message.show { display: block; animation: fadeIn 0.5s ease; }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translate(-50%,-50%) scale(0.9); }
+            to   { opacity: 1; transform: translate(-50%,-50%) scale(1); }
+        }
+        .message-box {
+            background: rgba(10,10,20,0.92); border: 2px solid #ff0055;
+            border-radius: 15px; padding: 30px 50px; backdrop-filter: blur(10px);
+            box-shadow: 0 0 60px rgba(255,0,85,0.3);
+        }
+        .message-title { font-family: 'Orbitron', sans-serif; font-size: 2.0rem; font-weight: 900; color: #ff0055; margin-bottom: 6px; }
+        .message-cause { font-size: 1.0rem; color: #ccc; margin-bottom: 14px; letter-spacing: 0.1em; }
+        .message-score { font-family: 'Orbitron', sans-serif; font-size: 1.15rem; color: #fff; margin-bottom: 6px; }
+        .message-sub   { font-family: 'Orbitron', sans-serif; font-size: 0.85rem; color: #aaa; margin-bottom: 4px; }
+        .message-best  { font-family: 'Orbitron', sans-serif; font-size: 0.9rem; color: #ffaa00; margin: 10px 0 20px; }
+        .new-record {
+            display: none; font-family: 'Orbitron', sans-serif; font-size: 1.0rem; font-weight: 700;
+            color: #00ff9d; text-shadow: 0 0 20px rgba(0,255,157,0.9); margin-bottom: 10px;
+            animation: recordPulse 0.8s ease infinite alternate;
+        }
+        .new-record.show { display: block; }
+        @keyframes recordPulse { from { opacity: 0.7; } to { opacity: 1; transform: scale(1.05); } }
+        .message-actions { display: flex; gap: 12px; justify-content: center; }
+
+        /* Flashes */
+        .perfect-flash, .milestone-flash {
+            position: absolute; top: 38%; left: 50%;
+            transform: translate(-50%, -50%);
+            font-family: 'Orbitron', sans-serif; font-weight: 900;
+            opacity: 0; pointer-events: none; white-space: nowrap;
+        }
+        .perfect-flash { font-size: 2.4rem; color: #00ff9d; text-shadow: 0 0 40px rgba(0,255,157,0.9); }
+        .milestone-flash { top: 30%; font-size: 1.6rem; color: #ffaa00; text-shadow: 0 0 30px rgba(255,170,0,0.9); }
+        .perfect-flash.show, .milestone-flash.show { animation: popFlash 0.9s ease forwards; }
+        @keyframes popFlash {
+            0%   { opacity: 0; transform: translate(-50%,-50%) scale(0.6); }
+            20%  { opacity: 1; transform: translate(-50%,-50%) scale(1.15); }
+            45%  { opacity: 1; transform: translate(-50%,-50%) scale(1.0); }
+            100% { opacity: 0; transform: translate(-50%,-50%) scale(1.05); }
+        }
+
+        /* Hit vignette */
+        .vignette {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            box-shadow: inset 0 0 140px 50px rgba(255,0,80,0.6);
+            pointer-events: none; opacity: 0; z-index: 4;
+            transition: opacity 0.55s ease;
+        }
+
+        @media (max-width: 760px) {
+            .help-panel { display: none; }
+            .title { font-size: 1.5rem; }
+            .stats-panel { padding: 10px; min-width: 100px; }
+            .stat-value { font-size: 1.1rem; }
+        }
+    </style>
+</head>
+<body>
+<div id="container">
+    <div class="grid-glow"></div>
+    <div class="vignette" id="vignette"></div>
+    <div class="ui-overlay">
+        <div class="header">
+            <div class="title">WAVEFORM RIDER</div>
+            <div class="subtitle">Synth Surfer</div>
+        </div>
+
+        <button class="mute-btn" id="muteBtn">&#128266;</button>
+
+        <div class="stats-panel">
+            <div class="stat-item">
+                <div class="stat-label">Score</div>
+                <div class="stat-value" id="scoreVal">0</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-label">Best</div>
+                <div class="stat-value best" id="bestVal">0</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-label">Distance</div>
+                <div class="stat-value dist" id="distVal">0m</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-label">Nodes</div>
+                <div class="stat-value nodes" id="nodeVal">0</div>
+            </div>
+        </div>
+
+        <div class="res-panel">
+            <div class="res-label">Resonance</div>
+            <div class="res-cells" id="resCells"></div>
+            <div class="streak" id="streakEl">STREAK ×0</div>
+        </div>
+
+        <div class="help-panel">
+            <div class="help-title">HOW TO PLAY</div>
+            <div class="help-item"><span>&#8592; &#8594; / A D / マウス</span>:左右移動</div>
+            <div class="help-item"><span>スペース / クリック</span>:ジャンプ</div>
+            <div class="help-item"><span>ノード回収</span>=メロディを演奏!連続で STREAK</div>
+            <div class="help-item">ノード10個で <span>RESONANCE</span> 上昇 → 音が進化&倍率UP</div>
+            <hr class="help-sep">
+            <div class="legend-item"><span class="legend-dot" style="background:#00f5ff"></span>レゾナンスノード(回収)</div>
+            <div class="legend-item"><span class="legend-dot" style="background:#ff3344"></span>ディケイスパイク(回避/ジャンプ)</div>
+            <hr class="help-sep">
+            <div class="help-item" style="color:#f88">被弾で RESONANCE が低下。<span>0で被弾</span>すると終了!</div>
+            <div class="help-item" style="color:#8af">同じ SEED = 同じコース&曲。<span>N</span> で新シード</div>
+        </div>
+
+        <div class="hint" id="hint"></div>
+
+        <div class="seed-chip" id="seedChip">SEED 00000</div>
+
+        <div class="controls-panel" id="controlsPanel">
+            <button class="btn btn-secondary" id="restartBtn">Restart (R)</button>
+            <button class="btn btn-secondary" id="newSeedBtn">New Seed (N)</button>
+        </div>
+
+        <div class="start-screen" id="startScreen">
+            <button class="big-btn" id="startBtn">RIDE</button>
+            <div class="start-hint">
+                音楽の波形がコースになる。ノードを拾ってメロディを完成させよう!<br>
+                &#8592;&#8594; / マウスで移動、スペース / クリックでジャンプ
+            </div>
+            <div class="start-seed" id="startSeed">SEED 00000</div>
+        </div>
+
+        <div class="game-message" id="gameOverMsg">
+            <div class="message-box">
+                <div class="message-title">SIGNAL LOST</div>
+                <div class="message-cause">共鳴を失った…</div>
+                <div class="new-record" id="newRecord">&#9733; NEW RECORD &#9733;</div>
+                <div class="message-score" id="finalScore">SCORE: 0</div>
+                <div class="message-sub" id="finalDist">DIST: 0m</div>
+                <div class="message-sub" id="finalNodes">NODES: 0 / MAX STREAK: 0</div>
+                <div class="message-sub" id="finalSeed">SEED: 00000</div>
+                <div class="message-best" id="finalBest">BEST: 0</div>
+                <div class="message-actions">
+                    <button class="btn btn-primary" id="retryBtn">Retry</button>
+                    <button class="btn btn-secondary" id="newSeedBtn2">New Seed</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="perfect-flash" id="perfectFlash">RESONANCE UP!</div>
+        <div class="milestone-flash" id="milestoneFlash">500m</div>
+    </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+'use strict';
+// =====================================================================
+// WAVEFORM RIDER - the music IS the course.
+// A seeded sequencer composes the track; terrain & objects are built
+// from the score data (deterministic, fair, shareable by seed).
+// The AnalyserNode drives cosmetics only.
+// =====================================================================
+const TAU = Math.PI * 2;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp  = (a, b, t) => a + (b - a) * t;
+
+const CFG = {
+    upb: 8,                 // world units per beat
+    lanes: 5,
+    laneW: 2.2,
+    bpm0: 100, bpmRamp: 1.5, bpmMax: 165,
+    nodesPerLevel: 10,
+    resMax: 5,
+    jumpV: 10, gravity: 30,
+    hover: 0.5,
+    invulnTime: 1.2
+};
+const laneX = lane => (lane - 2) * CFG.laneW;
+
+// ---------------------------------------------------------------------
+// Seeded PRNG (level/music generation only)
+// ---------------------------------------------------------------------
+function mulberry32(a) {
+    return function() {
+        a |= 0; a = a + 0x6D2B79F5 | 0;
+        let t = Math.imul(a ^ a >>> 15, 1 | a);
+        t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+}
+let seed = (() => {
+    const m = location.hash.match(/(\d+)/);
+    if (m) return parseInt(m[1]) % 100000;
+    return Math.floor(Math.random() * 100000);
+})();
+let rng = mulberry32(seed);
+
+// ---------------------------------------------------------------------
+// Music theory data
+// ---------------------------------------------------------------------
+const PENTA = [0, 3, 5, 7, 10];                       // minor pentatonic by lane
+const PROG = [
+    { root: 0,  minor: true  },                        // Am
+    { root: -4, minor: false },                        // F
+    { root: 3,  minor: false },                        // C
+    { root: -2, minor: false }                         // G
+];
+const NODE_PATTERNS = [
+    [1,0,0,1,0,0,1,0],
+    [1,0,1,0,1,0,1,1],
+    [1,1,0,1,0,1,0,0],
+    [1,0,0,1,1,0,1,0],
+    [0,1,0,1,0,1,1,0]
+];
+const BASS_PATTERN = [1,0,1,1,0,1,1,0];
+const noteFreq = (base, semi) => base * Math.pow(2, semi / 12);
+
+// ---------------------------------------------------------------------
+// Game state
+// ---------------------------------------------------------------------
+let scene, camera, renderer;
+let state = 'READY';                                   // READY | PLAY | OVER
+let W = 0;                                             // world scroll distance
+let beatsElapsed = 0, scheduleEighth = 0, bpm = CFG.bpm0;
+let bars = [], pathLane = 2, seedPh = [0, 0, 0];
+let objects = [];                                      // nodes & spikes
+let effects = [];
+
+let shipX = 0, shipVX = 0, airY = 0, airVY = 0, grounded = true;
+let shipGroup, trailLine, trailPts = [];
+let invulnT = 0;
+
+let score = 0, nodeCount = 0, streak = 0, maxStreak = 0, resonance = 1;
+let nodesTowardLevel = 0;
+let bestScore = parseInt(localStorage.getItem('wr_best') || '0');
+let lastMilestone = 0;
+let t = 0, acc = 0, lastTime = 0;
+const STEP = 1 / 120;
+let shakeT = 0, overAt = 0;
+
+let keyDir = 0, ptrTargetX = 0, lastPtrT = -99, lastKeyT = -99;
+
+// rendering
+let terrainGeo, terrainSolid, terrainWire;
+let eqBars = [], analyser, freqData;
+let sunMesh, glowTex;
+const TER_W = 19, TER_L = 132, SEG_W = 14, SEG_L = 88;
+
+// ---------------------------------------------------------------------
+// DOM
+// ---------------------------------------------------------------------
+const $ = id => document.getElementById(id);
+const el = {
+    score: $('scoreVal'), best: $('bestVal'), dist: $('distVal'), nodes: $('nodeVal'),
+    resCells: $('resCells'), streak: $('streakEl'),
+    hint: $('hint'), controls: $('controlsPanel'),
+    start: $('startScreen'), startSeed: $('startSeed'), seedChip: $('seedChip'),
+    over: $('gameOverMsg'),
+    finalScore: $('finalScore'), finalDist: $('finalDist'), finalNodes: $('finalNodes'),
+    finalSeed: $('finalSeed'), finalBest: $('finalBest'), newRecord: $('newRecord'),
+    perfect: $('perfectFlash'), milestone: $('milestoneFlash'),
+    vignette: $('vignette'), muteBtn: $('muteBtn')
+};
+el.best.textContent = bestScore;
+for (let i = 0; i <= CFG.resMax; i++) {
+    const c = document.createElement('div');
+    c.className = 'res-cell';
+    el.resCells.appendChild(c);
+}
+
+function updateSeedUI() {
+    const txt = 'SEED ' + String(seed).padStart(5, '0');
+    el.seedChip.textContent = txt + '  (N: 新シード)';
+    el.startSeed.textContent = txt;
+    try { history.replaceState(null, '', '#s=' + seed); } catch (e) {}
+}
+updateSeedUI();
+
+// ---------------------------------------------------------------------
+// Audio engine
+// ---------------------------------------------------------------------
+let actx = null, masterGain, duckFilter, layersBus, delayNode, delayGain;
+let gLayers = {};                                       // name -> GainNode
+let muted = localStorage.getItem('wr_mute') === '1';
+el.muteBtn.innerHTML = muted ? '&#128263;' : '&#128266;';
+let noiseBuf = null;
+
+function ensureAudio() {
+    if (actx) {
+        if (actx.state === 'suspended') actx.resume();
+        return;
+    }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    actx = new AC();
+
+    masterGain = actx.createGain();
+    masterGain.gain.value = muted ? 0 : 0.55;
+    analyser = actx.createAnalyser();
+    analyser.fftSize = 128;
+    analyser.smoothingTimeConstant = 0.78;
+    freqData = new Uint8Array(analyser.frequencyBinCount);
+    masterGain.connect(analyser);
+    analyser.connect(actx.destination);
+
+    duckFilter = actx.createBiquadFilter();
+    duckFilter.type = 'lowpass';
+    duckFilter.frequency.value = 18000;
+    layersBus = actx.createGain();
+    layersBus.connect(duckFilter);
+    duckFilter.connect(masterGain);
+
+    // tempo-synced echo for plucks
+    delayNode = actx.createDelay(1.0);
+    delayNode.delayTime.value = 0.28;
+    delayGain = actx.createGain();
+    delayGain.gain.value = 0.3;
+    delayNode.connect(delayGain);
+    delayGain.connect(delayNode);
+    delayGain.connect(layersBus);
+
+    ['kick','bass','hat','clap','pad','arp','counter','shimmer','pluck'].forEach(n => {
+        const g = actx.createGain();
+        g.gain.value = 0;
+        g.connect(layersBus);
+        gLayers[n] = g;
+    });
+    gLayers.pluck.connect(delayNode);
+    gLayers.arp.connect(delayNode);
+
+    const len = actx.sampleRate;
+    noiseBuf = actx.createBuffer(1, len, actx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+
+    updateLayerGains(0);
+}
+
+function updateLayerGains(ramp) {
+    if (!actx) return;
+    const tA = actx.currentTime;
+    const r = ramp === undefined ? 0.4 : ramp;
+    const alive = state !== 'OVER';
+    const set = (n, v) => gLayers[n].gain.setTargetAtTime(alive ? v : 0, tA, r);
+    set('kick', 1); set('bass', 1); set('pluck', 1);
+    set('hat',     resonance >= 1 ? 1 : 0);
+    set('clap',    resonance >= 1 ? 1 : 0);
+    set('pad',     resonance >= 2 ? 1 : 0);
+    set('arp',     resonance >= 3 ? 1 : 0);
+    set('counter', resonance >= 4 ? 1 : 0);
+    set('shimmer', resonance >= 5 ? 1 : 0);
+}
+
+function osc(dest, type, f0, f1, t0, dur, vol, attack) {
+    const o = actx.createOscillator();
+    const g = actx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t0);
+    if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(f1, 1), t0 + dur);
+    const a = attack || 0.008;
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + a);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(dest);
+    o.start(t0); o.stop(t0 + dur + 0.05);
+    return o;
+}
+
+function noise(dest, t0, dur, vol, ftype, freq, q) {
+    const src = actx.createBufferSource();
+    src.buffer = noiseBuf; src.loop = true;
+    const f = actx.createBiquadFilter();
+    f.type = ftype; f.frequency.value = freq; if (q) f.Q.value = q;
+    const g = actx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    src.connect(f); f.connect(g); g.connect(dest);
+    src.start(t0); src.stop(t0 + dur + 0.05);
+}
+
+const synth = {
+    kick(t0) {
+        osc(gLayers.kick, 'sine', 160, 42, t0, 0.2, 0.5);
+        noise(gLayers.kick, t0, 0.02, 0.12, 'lowpass', 3000);
+    },
+    bass(t0, semi) {
+        osc(gLayers.bass, 'sawtooth', noteFreq(55, semi), 0, t0, 0.24, 0.14);
+        osc(gLayers.bass, 'sine', noteFreq(55, semi), 0, t0, 0.24, 0.1);
+    },
+    hat(t0) { noise(gLayers.hat, t0, 0.045, 0.07, 'highpass', 7500); },
+    clap(t0) { noise(gLayers.clap, t0, 0.12, 0.10, 'bandpass', 1600, 1.2); },
+    pad(t0, root, minor) {
+        const tones = [0, minor ? 3 : 4, 7];
+        tones.forEach(s => {
+            osc(gLayers.pad, 'sawtooth', noteFreq(110, root + s), 0, t0, 3.4, 0.035, 0.5);
+            osc(gLayers.pad, 'sawtooth', noteFreq(110.7, root + s), 0, t0, 3.4, 0.03, 0.5);
+        });
+    },
+    pluck(t0, semi, vol, dest) {
+        osc(dest || gLayers.pluck, 'triangle', noteFreq(220, semi), 0, t0, 0.38, vol || 0.2);
+        osc(dest || gLayers.pluck, 'sine', noteFreq(440, semi), 0, t0, 0.2, (vol || 0.2) * 0.35);
+    },
+    counter(t0, semi) { osc(gLayers.counter, 'square', noteFreq(440, semi), 0, t0, 0.09, 0.04); },
+    shimmer(t0, semi) { osc(gLayers.shimmer, 'sine', noteFreq(880, semi), 0, t0, 2.6, 0.035, 0.8); },
+    hit() {
+        if (!actx) return;
+        const t0 = actx.currentTime;
+        noise(masterGain, t0, 0.35, 0.3, 'lowpass', 1400);
+        osc(masterGain, 'sawtooth', 300, 60, t0, 0.4, 0.18);
+        duckFilter.frequency.setValueAtTime(300, t0);
+        duckFilter.frequency.exponentialRampToValueAtTime(18000, t0 + 0.9);
+    },
+    death() {
+        if (!actx) return;
+        const t0 = actx.currentTime;
+        noise(masterGain, t0, 0.8, 0.4, 'lowpass', 900);
+        osc(masterGain, 'sawtooth', 220, 30, t0, 1.0, 0.25);
+        duckFilter.frequency.setValueAtTime(200, t0);
+    },
+    levelUp() {
+        if (!actx) return;
+        const t0 = actx.currentTime;
+        [0, 7, 12, 19].forEach((s, i) => osc(masterGain, 'sine', noteFreq(440, s), 0, t0 + i * 0.07, 0.25, 0.16));
+        noise(masterGain, t0, 0.5, 0.06, 'highpass', 4000);
+    },
+    milestone() {
+        if (!actx) return;
+        const t0 = actx.currentTime;
+        osc(masterGain, 'sine', 880, 0, t0, 0.12, 0.12);
+        osc(masterGain, 'sine', 1320, 0, t0 + 0.08, 0.16, 0.1);
+    },
+    jump() {
+        if (!actx) return;
+        osc(masterGain, 'sine', 330, 660, actx.currentTime, 0.12, 0.08);
+    }
+};
+
+function toggleMute() {
+    muted = !muted;
+    localStorage.setItem('wr_mute', muted ? '1' : '0');
+    el.muteBtn.innerHTML = muted ? '&#128263;' : '&#128266;';
+    if (masterGain) masterGain.gain.value = muted ? 0 : 0.55;
+}
+
+// ---------------------------------------------------------------------
+// Sequencer: bars are generated deterministically from the seed and
+// drive BOTH the audio schedule and the obstacle layout.
+// ---------------------------------------------------------------------
+function ensureBar(bar) {
+    if (bars[bar]) return;
+    if (bar > 0 && !bars[bar - 1]) ensureBar(bar - 1);
+
+    const pattern = NODE_PATTERNS[Math.floor(rng() * NODE_PATTERNS.length)];
+    const rows = [];
+    for (let e = 0; e < 8; e++) {
+        const mv = Math.floor(rng() * 3) - 1;
+        pathLane = clamp(pathLane + mv, 0, 4);
+        const hasNode = pattern[e] === 1 && !(bar === 0 && e < 2);
+
+        const spikes = [];
+        let sp = bar < 2 ? 0 : Math.min(0.20 + bar * 0.016, 0.58);
+        if (hasNode) sp *= 0.5;
+        const maxS = bar > 20 ? 3 : 2;
+        for (let lane = 0; lane < 5; lane++) {
+            if (lane === pathLane) continue;
+            if (spikes.length >= maxS) break;
+            if (rng() < sp * 0.42) spikes.push(lane);
+        }
+        rows.push({ lane: pathLane, node: hasNode, spikes });
+    }
+    bars[bar] = { rows };
+
+    // spawn world objects for this bar
+    for (let e = 0; e < 8; e++) {
+        const row = bars[bar].rows[e];
+        const d = (bar * 4 + e * 0.5) * CFG.upb;
+        if (row.node) spawnNode(d, row.lane);
+        row.spikes.forEach(lane => spawnSpike(d, lane));
+    }
+}
+
+// audio scheduling (lookahead pattern)
+function scheduleMusic() {
+    if (!actx || state !== 'PLAY') return;
+    const bps = bpm / 60;
+    const horizon = beatsElapsed + 0.3 * bps;            // ~0.3s ahead
+    while (scheduleEighth / 2 < horizon) {
+        const eighth = scheduleEighth;
+        const bar = Math.floor(eighth / 8), e = eighth % 8;
+        ensureBar(bar);
+        const beatOfEighth = eighth / 2;
+        let tA = actx.currentTime + (beatOfEighth - beatsElapsed) / bps;
+        scheduleEighth++;
+        if (tA < actx.currentTime - 0.03) continue;       // missed (tab was hidden)
+        tA = Math.max(tA, actx.currentTime + 0.005);
+
+        const chord = PROG[bar % 4];
+        const row = bars[bar].rows[e];
+
+        if (e % 2 === 0) synth.kick(tA);
+        else synth.hat(tA);
+        if (e === 2 || e === 6) synth.clap(tA);
+        if (BASS_PATTERN[e]) synth.bass(tA, chord.root + (e === 3 ? 12 : 0));
+        if (e === 0) {
+            synth.pad(tA, chord.root, chord.minor);
+            synth.shimmer(tA, chord.root + 19);
+            if (delayNode) delayNode.delayTime.setTargetAtTime(0.75 / bps, tA, 0.1);
+        }
+        if (row.node) synth.pluck(tA, chord.root + PENTA[row.lane] + 12, 0.07, gLayers.arp);
+        synth.counter(tA, chord.root + [0, 7, 12, 7][Math.floor(e / 2)]);
+    }
+}
+
+// ---------------------------------------------------------------------
+// Terrain: height is a pure function of (x, d) -> fair & deterministic.
+// Beat ridges arrive at the ship exactly on the kick.
+// ---------------------------------------------------------------------
+let bassVis = 0;   // analyser cosmetic level
+function terrainH(x, d) {
+    const beat = d / CFG.upb;
+    const bf = beat - Math.floor(beat);
+    const bfd = Math.min(bf, 1 - bf);                  // symmetric: no cliff at the beat line
+    const ridge = Math.exp(-bfd * bfd * 90) * 0.55;
+    return Math.sin(beat / 4 * TAU + seedPh[0]) * 1.5
+         + Math.sin(beat / 16 * TAU + seedPh[1]) * 1.0
+         + Math.sin(d * 0.07 + x * 0.28 + seedPh[2]) * 0.3
+         + ridge
+         + bassVis * 0.35 * Math.sin(d * 0.5 + x * 0.7);
+}
+
+function buildTerrain() {
+    terrainGeo = new THREE.PlaneGeometry(TER_W, TER_L, SEG_W, SEG_L);
+    terrainGeo.rotateX(-Math.PI / 2);                    // y -> -z
+    terrainGeo.translate(0, 0, -TER_L / 2 + 12);         // z in [12, -120]
+
+    // static vertex colors: cyan -> magenta across width
+    const pos = terrainGeo.attributes.position;
+    const colors = new Float32Array(pos.count * 3);
+    const cA = new THREE.Color(0x00f5ff), cB = new THREE.Color(0xff00e5);
+    for (let i = 0; i < pos.count; i++) {
+        const f = (pos.getX(i) + TER_W / 2) / TER_W;
+        const c = cA.clone().lerp(cB, f);
+        colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
+    }
+    terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+    terrainSolid = new THREE.Mesh(terrainGeo, new THREE.MeshBasicMaterial({
+        color: 0x0d0a22, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1
+    }));
+    scene.add(terrainSolid);
+
+    terrainWire = new THREE.Mesh(terrainGeo, new THREE.MeshBasicMaterial({
+        wireframe: true, vertexColors: true, transparent: true, opacity: 0.5,
+        blending: THREE.AdditiveBlending, depthWrite: false
+    }));
+    scene.add(terrainWire);
+}
+
+function updateTerrain() {
+    const pos = terrainGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+        const zr = pos.getZ(i);
+        pos.setY(i, terrainH(pos.getX(i), W - zr));
+    }
+    pos.needsUpdate = true;
+}
+
+// ---------------------------------------------------------------------
+// Three.js scene
+// ---------------------------------------------------------------------
+function makeRadialTexture(inner, outer) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    const grad = g.createRadialGradient(64, 64, 4, 64, 64, 62);
+    grad.addColorStop(0, inner);
+    grad.addColorStop(1, outer);
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(c);
+}
+
+function makeSunTexture() {
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const g = c.getContext('2d');
+    const grad = g.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, '#ffd24a');
+    grad.addColorStop(0.55, '#ff7a3c');
+    grad.addColorStop(1, '#ff2d9a');
+    g.fillStyle = grad;
+    g.beginPath(); g.arc(128, 128, 124, 0, TAU); g.fill();
+    g.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 7; i++) {
+        const y = 140 + i * 16;
+        g.fillRect(0, y, 256, 3 + i * 1.4);
+    }
+    return new THREE.CanvasTexture(c);
+}
+
+function initThree() {
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0a0718);
+    scene.fog = new THREE.Fog(0x0a0718, 55, 128);
+
+    camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 400);
+    camera.position.set(0, 6.2, 9.5);
+    scene.add(camera);
+
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    document.getElementById('container').appendChild(renderer.domElement);
+
+    glowTex = makeRadialTexture('rgba(255,255,255,0.85)', 'rgba(255,255,255,0)');
+
+    buildTerrain();
+    initSky();
+    initShip();
+    initEQ();
+}
+
+function initSky() {
+    const sunMat = new THREE.MeshBasicMaterial({
+        map: makeSunTexture(), transparent: true, opacity: 0.95,
+        blending: THREE.AdditiveBlending, depthWrite: false
+    });
+    sunMat.fog = false;
+    sunMesh = new THREE.Mesh(new THREE.CircleGeometry(26, 48), sunMat);
+    sunMesh.position.set(0, 9, -138);
+    scene.add(sunMesh);
+
+    const horizonMat = new THREE.SpriteMaterial({
+        map: glowTex, color: 0xff2d9a, transparent: true, opacity: 0.35,
+        blending: THREE.AdditiveBlending, depthWrite: false
+    });
+    horizonMat.fog = false;
+    const horizon = new THREE.Sprite(horizonMat);
+    horizon.scale.set(220, 60, 1);
+    horizon.position.set(0, 2, -136);
+    scene.add(horizon);
+
+    // static star dome (camera never travels; the world scrolls virtually)
+    const n = 260;
+    const pos = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+        pos[i * 3]     = (Math.random() - 0.5) * 280;
+        pos[i * 3 + 1] = 6 + Math.random() * 90;
+        pos[i * 3 + 2] = -90 - Math.random() * 60;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.PointsMaterial({
+        size: 0.8, color: 0xbfd4ff, transparent: true, opacity: 0.8,
+        blending: THREE.AdditiveBlending, depthWrite: false
+    });
+    mat.fog = false;
+    scene.add(new THREE.Points(geo, mat));
+}
+
+function initShip() {
+    shipGroup = new THREE.Group();
+    const body = new THREE.Mesh(
+        new THREE.ConeGeometry(0.42, 1.3, 4),
+        new THREE.MeshBasicMaterial({ color: 0xddffff })
+    );
+    body.rotation.x = -Math.PI / 2;                      // point forward (-z)
+    body.rotation.y = Math.PI / 4;
+    shipGroup.add(body);
+
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: glowTex, color: 0x00f5ff, transparent: true, opacity: 0.85,
+        blending: THREE.AdditiveBlending, depthWrite: false
+    }));
+    glow.scale.set(2.6, 2.6, 1);
+    shipGroup.add(glow);
+    scene.add(shipGroup);
+
+    // trail stored in (x, y, d) world terms
+    const N = 36;
+    const tpos = new Float32Array(N * 3);
+    const tcol = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) {
+        const f = i / (N - 1);
+        tcol[i * 3] = 1.0 * f; tcol[i * 3 + 1] = 0.2 * f; tcol[i * 3 + 2] = 0.95 * f;
+    }
+    const tgeo = new THREE.BufferGeometry();
+    tgeo.setAttribute('position', new THREE.BufferAttribute(tpos, 3));
+    tgeo.setAttribute('color', new THREE.BufferAttribute(tcol, 3));
+    trailLine = new THREE.Line(tgeo, new THREE.LineBasicMaterial({
+        vertexColors: true, transparent: true, opacity: 0.9,
+        blending: THREE.AdditiveBlending, depthWrite: false
+    }));
+    scene.add(trailLine);
+    for (let i = 0; i < N; i++) trailPts.push({ x: 0, y: 1, d: 0 });
+}
+
+function initEQ() {
+    const geo = new THREE.BoxGeometry(0.9, 1, 1.6);
+    for (let side = -1; side <= 1; side += 2) {
+        for (let i = 0; i < 16; i++) {
+            const f = i / 15;
+            const col = new THREE.Color(0x00f5ff).lerp(new THREE.Color(0xff00e5), f);
+            const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+                color: col, transparent: true, opacity: 0.55,
+                blending: THREE.AdditiveBlending, depthWrite: false
+            }));
+            m.position.set(side * 11.2, 0, -6 - i * 3.6);
+            scene.add(m);
+            eqBars.push({ mesh: m, bin: 2 + i });
+        }
+    }
+}
+
+// ---------------------------------------------------------------------
+// Objects
+// ---------------------------------------------------------------------
+function spawnNode(d, lane) {
+    const mesh = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.5),
+        new THREE.MeshBasicMaterial({ color: 0x9ffcff })
+    );
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: glowTex, color: 0x00f5ff, transparent: true, opacity: 0.8,
+        blending: THREE.AdditiveBlending, depthWrite: false
+    }));
+    glow.scale.set(2.4, 2.4, 1);
+    mesh.add(glow);
+    scene.add(mesh);
+    objects.push({ kind: 'node', d, lane, x: laneX(lane), mesh, resolved: false });
+}
+
+function spawnSpike(d, lane) {
+    const mesh = new THREE.Mesh(
+        new THREE.ConeGeometry(0.5, 1.35, 6),
+        new THREE.MeshBasicMaterial({ color: 0xff3344 })
+    );
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: glowTex, color: 0xff2233, transparent: true, opacity: 0.45,
+        blending: THREE.AdditiveBlending, depthWrite: false
+    }));
+    glow.scale.set(1.8, 1.8, 1);
+    glow.position.y = 0.3;
+    mesh.add(glow);
+    scene.add(mesh);
+    objects.push({ kind: 'spike', d, lane, x: laneX(lane), mesh, resolved: false });
+}
+
+function disposeObject(o) {
+    scene.remove(o.mesh);
+    o.mesh.geometry.dispose();
+    o.mesh.material.dispose();
+    o.mesh.children.forEach(c => { if (c.material) c.material.dispose(); });
+}
+
+function updateObjects(dt) {
+    for (let i = objects.length - 1; i >= 0; i--) {
+        const o = objects[i];
+        const zr = W - o.d;
+        if (zr > 12) {                                    // passed behind camera
+            disposeObject(o);
+            objects.splice(i, 1);
+            continue;
+        }
+        const groundY = terrainH(o.x, o.d);
+        if (o.kind === 'node') {
+            o.mesh.position.set(o.x, groundY + 1.25 + Math.sin(t * 3 + o.d) * 0.15, zr);
+            o.mesh.rotation.y += dt * 2.5;
+            o.mesh.rotation.x += dt * 1.2;
+        } else {
+            o.mesh.position.set(o.x, groundY + 0.62, zr);
+            o.mesh.rotation.y += dt * 1.5;
+        }
+
+        // resolve at ship plane
+        if (!o.resolved && state === 'PLAY' && o.d <= W) {
+            o.resolved = true;
+            const dx = Math.abs(shipX - o.x);
+            if (o.kind === 'node') {
+                if (dx < 1.4) collectNode(o);
+                else missNode();
+            } else if (dx < 1.0 && airY < 1.15 && invulnT <= 0) {
+                hitSpike(o);
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------
+// Gameplay events
+// ---------------------------------------------------------------------
+function collectNode(o) {
+    o.mesh.visible = false;
+    nodeCount++;
+    streak++;
+    maxStreak = Math.max(maxStreak, streak);
+    const mult = resonance + 1;
+    score += 25 * mult + Math.min(streak, 20) * 2;
+
+    // YOU play the melody
+    if (actx && state === 'PLAY') {
+        const bar = Math.floor(o.d / (CFG.upb * 4));
+        const chord = PROG[bar % 4];
+        synth.pluck(actx.currentTime, chord.root + PENTA[o.lane] + 12, 0.2);
+    }
+    burst(o.x, o.mesh.position.y, W - o.d, 0x00f5ff, 14, 6, 0.22, 0.45);
+
+    nodesTowardLevel++;
+    if (nodesTowardLevel >= CFG.nodesPerLevel && resonance < CFG.resMax) {
+        nodesTowardLevel = 0;
+        resonance++;
+        updateLayerGains();
+        flash(el.perfect, 'RESONANCE UP!');
+        synth.levelUp();
+        shakeT = 0.18;
+    }
+    updateResUI();
+}
+
+function missNode() { streak = 0; }
+
+function hitSpike(o) {
+    streak = 0;
+    if (resonance > 0) {
+        resonance--;
+        nodesTowardLevel = 0;
+        invulnT = CFG.invulnTime;
+        updateLayerGains();
+        updateResUI();
+        synth.hit();
+        shakeT = 0.35;
+        el.vignette.style.opacity = 0.85;
+        setTimeout(() => { el.vignette.style.opacity = 0; }, 80);
+        burst(shipX, shipY(), 0, 0xff3344, 22, 9, 0.28, 0.6);
+    } else {
+        gameOver();
+    }
+}
+
+function shipY() { return terrainH(shipX, W) + CFG.hover + airY; }
+
+// ---------------------------------------------------------------------
+// Particles
+// ---------------------------------------------------------------------
+function burst(x, y, zr, color, n, speed, size, life) {
+    const pos = new Float32Array(n * 3);
+    const vels = [];
+    for (let i = 0; i < n; i++) {
+        pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = zr;
+        const a = Math.random() * TAU, b = Math.random() * Math.PI;
+        const s = speed * (0.3 + Math.random() * 0.7);
+        vels.push([Math.cos(a) * Math.sin(b) * s, Math.cos(b) * s, Math.sin(a) * Math.sin(b) * s]);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.PointsMaterial({
+        size, color, transparent: true, opacity: 1,
+        blending: THREE.AdditiveBlending, depthWrite: false
+    });
+    const pts = new THREE.Points(geo, mat);
+    scene.add(pts);
+    effects.push({ obj: pts, vels, life, maxLife: life });
+}
+
+function updateEffects(dt) {
+    for (let i = effects.length - 1; i >= 0; i--) {
+        const e = effects[i];
+        e.life -= dt;
+        const f = Math.max(e.life / e.maxLife, 0);
+        const pos = e.obj.geometry.attributes.position;
+        for (let k = 0; k < e.vels.length; k++) {
+            pos.array[k * 3]     += e.vels[k][0] * dt;
+            pos.array[k * 3 + 1] += e.vels[k][1] * dt;
+            pos.array[k * 3 + 2] += e.vels[k][2] * dt;
+        }
+        pos.needsUpdate = true;
+        e.obj.material.opacity = f;
+        if (e.life <= 0) {
+            scene.remove(e.obj);
+            e.obj.geometry.dispose(); e.obj.material.dispose();
+            effects.splice(i, 1);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------
+// HUD
+// ---------------------------------------------------------------------
+function updateResUI() {
+    const cells = el.resCells.children;
+    for (let i = 0; i < cells.length; i++) {
+        cells[i].classList.toggle('on', i <= resonance);
+    }
+}
+
+function updateHUD() {
+    el.score.textContent = Math.floor(score);
+    el.dist.textContent = Math.floor(W * 0.5) + 'm';
+    el.nodes.textContent = nodeCount;
+    if (streak >= 3) {
+        el.streak.classList.add('show');
+        el.streak.textContent = 'STREAK ×' + streak;
+    } else {
+        el.streak.classList.remove('show');
+    }
+}
+
+function flash(elem, text) {
+    if (text) elem.textContent = text;
+    elem.classList.remove('show');
+    void elem.offsetWidth;
+    elem.classList.add('show');
+}
+
+let hintHideAt = 0;
+function showHint(text, dur) {
+    el.hint.textContent = text;
+    el.hint.classList.add('show');
+    hintHideAt = dur > 0 ? t + dur : Infinity;
+}
+function hideHint() { el.hint.classList.remove('show'); hintHideAt = 0; }
+
+// ---------------------------------------------------------------------
+// Game flow
+// ---------------------------------------------------------------------
+function resetGame(newSeed) {
+    if (newSeed !== undefined) seed = newSeed;
+    rng = mulberry32(seed);
+    updateSeedUI();
+    seedPh = [rng() * TAU, rng() * TAU, rng() * TAU];
+    pathLane = 2;
+    bars = [];
+    objects.forEach(disposeObject);
+    objects = [];
+    effects.forEach(e => {
+        scene.remove(e.obj);
+        e.obj.geometry.dispose(); e.obj.material.dispose();
+    });
+    effects = [];
+
+    W = 0; beatsElapsed = 0; scheduleEighth = 0; bpm = CFG.bpm0;
+    shipX = 0; shipVX = 0; airY = 0; airVY = 0; grounded = true;
+    invulnT = 0;
+    score = 0; nodeCount = 0; streak = 0; maxStreak = 0;
+    resonance = 1; nodesTowardLevel = 0;
+    lastMilestone = 0;
+    shipGroup.visible = true;
+    trailLine.visible = true;
+    trailPts.forEach(p => { p.x = 0; p.y = terrainH(0, 0) + CFG.hover; p.d = 0; });
+    updateResUI();
+    updateHUD();
+    el.vignette.style.opacity = 0;
+}
+
+function startGame() {
+    ensureAudio();
+    resetGame();                        // attract mode drifted W; realign course & music clock
+    if (actx) updateLayerGains(0.05);
+    state = 'PLAY';
+    el.start.style.display = 'none';
+    el.over.classList.remove('show');
+    el.controls.classList.add('show');
+    showHint('← → / マウス で移動、スペースでジャンプ!', 6);
+}
+
+function restartGame(newSeed) {
+    resetGame(newSeed);
+    state = 'PLAY';
+    el.over.classList.remove('show');
+    el.start.style.display = 'none';
+    el.controls.classList.add('show');
+    if (actx) updateLayerGains(0.05);
+}
+
+function gameOver() {
+    if (state === 'OVER') return;
+    state = 'OVER';
+    overAt = t;
+    shipGroup.visible = false;
+    trailLine.visible = false;
+    burst(shipX, shipY(), 0, 0x00f5ff, 40, 14, 0.32, 0.9);
+    burst(shipX, shipY(), 0, 0xff3344, 30, 9, 0.26, 1.1);
+    shakeT = 0.55;
+    synth.death();
+    if (actx) updateLayerGains(0.6);
+    el.vignette.style.opacity = 0;
+
+    const fs = Math.floor(score);
+    const isRecord = fs > bestScore;
+    if (isRecord) {
+        bestScore = fs;
+        localStorage.setItem('wr_best', bestScore);
+        el.best.textContent = bestScore;
+    }
+    el.finalScore.textContent = 'SCORE: ' + fs;
+    el.finalDist.textContent = 'DIST: ' + Math.floor(W * 0.5) + 'm';
+    el.finalNodes.textContent = 'NODES: ' + nodeCount + ' / MAX STREAK: ' + maxStreak;
+    el.finalSeed.textContent = 'SEED: ' + String(seed).padStart(5, '0');
+    el.finalBest.textContent = 'BEST: ' + bestScore;
+    el.newRecord.classList.toggle('show', isRecord);
+    hideHint();
+    setTimeout(() => { if (state === 'OVER') el.over.classList.add('show'); }, 700);
+}
+
+// ---------------------------------------------------------------------
+// Simulation
+// ---------------------------------------------------------------------
+function doJump() {
+    if (state === 'PLAY' && grounded) {
+        grounded = false;
+        airVY = CFG.jumpV;
+        synth.jump();
+    }
+}
+
+function step(dt) {
+    t += dt;
+    updateEffects(dt);
+
+    if (state === 'OVER') return;
+
+    if (state === 'PLAY') {
+        const bar = Math.floor(beatsElapsed / 4);
+        bpm = Math.min(CFG.bpm0 + bar * CFG.bpmRamp, CFG.bpmMax);
+        const bps = bpm / 60;
+        const speed = bps * CFG.upb;
+        beatsElapsed += bps * dt;
+        W += speed * dt;
+        score += 12 * dt;
+
+        // generate ahead (course + music share the same bars)
+        const curBar = Math.floor(beatsElapsed / 4);
+        for (let k = 0; k <= 5; k++) ensureBar(curBar + k);
+        scheduleMusic();
+
+        // steering
+        const useKeys = keyDir !== 0 || (t - lastKeyT < 0.4 && t - lastKeyT < t - lastPtrT);
+        if (keyDir !== 0) {
+            shipVX += keyDir * 70 * dt;
+            shipVX = clamp(shipVX, -17, 17);
+        } else if (t - lastPtrT < 3 && !useKeys) {
+            const target = clamp(ptrTargetX, -4.6, 4.6);
+            shipVX = clamp((target - shipX) * 9, -17, 17);
+        } else {
+            shipVX *= Math.exp(-5 * dt);
+        }
+        shipX = clamp(shipX + shipVX * dt, -4.6, 4.6);
+        if (Math.abs(shipX) >= 4.6) shipVX = 0;
+
+        // jump physics
+        if (!grounded) {
+            airVY -= CFG.gravity * dt;
+            airY += airVY * dt;
+            if (airY <= 0) { airY = 0; airVY = 0; grounded = true; }
+        }
+        if (invulnT > 0) invulnT -= dt;
+
+        updateObjects(dt);
+
+        // milestones
+        const distM = Math.floor(W * 0.5);
+        if (distM >= lastMilestone + 500) {
+            lastMilestone += 500;
+            flash(el.milestone, lastMilestone + 'm');
+            synth.milestone();
+        }
+        if (hintHideAt && t > hintHideAt) hideHint();
+        updateHUD();
+    } else {
+        // attract mode: slow drift, no music
+        W += 4 * dt;
+        updateObjects(dt);
+    }
+}
+
+// ---------------------------------------------------------------------
+// Render
+// ---------------------------------------------------------------------
+function render(dt) {
+    // analyser cosmetics
+    let bass = 0;
+    if (analyser && state === 'PLAY') {
+        analyser.getByteFrequencyData(freqData);
+        for (let i = 1; i <= 4; i++) bass += freqData[i];
+        bass /= 4 * 255;
+    }
+    bassVis += (bass - bassVis) * Math.min(1, dt * 8);
+
+    updateTerrain();
+
+    // beat pulse (deterministic, synced with kick arrival)
+    const bf = beatsElapsed - Math.floor(beatsElapsed);
+    const pulse = state === 'PLAY' ? Math.exp(-bf * 6) : 0;
+    terrainWire.material.opacity = 0.42 + pulse * 0.3 + bassVis * 0.15;
+    sunMesh.scale.setScalar(1 + bassVis * 0.06 + pulse * 0.02);
+
+    // EQ bars
+    eqBars.forEach(b => {
+        const v = freqData ? freqData[b.bin] / 255 : 0;
+        const h = 0.4 + v * 7;
+        b.mesh.scale.y = h;
+        const gY = terrainH(b.mesh.position.x * 0.4, W - b.mesh.position.z);
+        b.mesh.position.y = gY + h / 2 - 1.2;
+        b.mesh.material.opacity = 0.25 + v * 0.5;
+    });
+
+    // ship
+    const sy = shipY();
+    if (state !== 'OVER') {
+        shipGroup.position.set(shipX, sy, 0);
+        shipGroup.rotation.z = clamp(-shipVX * 0.045, -0.5, 0.5);
+        shipGroup.rotation.x = grounded ? 0 : clamp(airVY * 0.03, -0.4, 0.4);
+        shipGroup.visible = invulnT <= 0 || Math.floor(t * 10) % 2 === 0;
+    }
+
+    // trail (stored in world d-space, streams behind)
+    trailPts.push({ x: shipX, y: sy, d: W });
+    trailPts.shift();
+    const tp = trailLine.geometry.attributes.position;
+    for (let i = 0; i < trailPts.length; i++) {
+        tp.array[i * 3]     = trailPts[i].x;
+        tp.array[i * 3 + 1] = trailPts[i].y;
+        tp.array[i * 3 + 2] = W - trailPts[i].d;
+    }
+    tp.needsUpdate = true;
+
+    // camera follows laterally, bobs with terrain
+    let sx = 0, syc = 0;
+    if (shakeT > 0) {
+        shakeT -= dt;
+        const a = shakeT * 0.8;
+        sx = (Math.random() - 0.5) * a; syc = (Math.random() - 0.5) * a;
+    }
+    const camTY = terrainH(shipX * 0.5, W + 2) * 0.45 + 6.2;
+    camera.position.x += (shipX * 0.5 - camera.position.x) * Math.min(1, dt * 4) + sx;
+    camera.position.y += (camTY - camera.position.y) * Math.min(1, dt * 3) + syc;
+    camera.lookAt(shipX * 0.75, sy * 0.4 + 1.2, -22);
+    camera.rotation.z += clamp(-shipVX * 0.006, -0.06, 0.06);
+
+    renderer.render(scene, camera);
+}
+
+// ---------------------------------------------------------------------
+// Input
+// ---------------------------------------------------------------------
+function press() {
+    ensureAudio();
+    if (state === 'READY') { startGame(); return; }
+    if (state === 'PLAY') doJump();
+    if (state === 'OVER' && t - overAt > 1) restartGame();
+}
+
+window.addEventListener('keydown', e => {
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') { keyDir = -1; lastKeyT = t; }
+    else if (e.code === 'ArrowRight' || e.code === 'KeyD') { keyDir = 1; lastKeyT = t; }
+    else if (e.code === 'Space') {
+        e.preventDefault();
+        if (!e.repeat) press();
+    } else if (e.code === 'KeyR') {
+        if (state !== 'READY') restartGame();
+    } else if (e.code === 'KeyN') {
+        restartGame(Math.floor(Math.random() * 100000));
+    } else if (e.code === 'KeyM') {
+        toggleMute();
+    }
+});
+window.addEventListener('keyup', e => {
+    if ((e.code === 'ArrowLeft' || e.code === 'KeyA') && keyDir === -1) keyDir = 0;
+    if ((e.code === 'ArrowRight' || e.code === 'KeyD') && keyDir === 1) keyDir = 0;
+});
+
+const container = document.getElementById('container');
+container.addEventListener('pointermove', e => {
+    const nx = (e.clientX / innerWidth) - 0.5;
+    ptrTargetX = nx * 13;
+    lastPtrT = t;
+});
+container.addEventListener('pointerdown', e => {
+    if (e.target.closest('button')) return;
+    const nx = (e.clientX / innerWidth) - 0.5;
+    ptrTargetX = nx * 13;
+    lastPtrT = t;
+    press();
+});
+window.addEventListener('blur', () => { keyDir = 0; });
+
+$('startBtn').addEventListener('click', () => { ensureAudio(); startGame(); });
+$('retryBtn').addEventListener('click', () => { ensureAudio(); restartGame(); });
+$('restartBtn').addEventListener('click', () => { ensureAudio(); restartGame(); });
+$('newSeedBtn').addEventListener('click', () => { ensureAudio(); restartGame(Math.floor(Math.random() * 100000)); });
+$('newSeedBtn2').addEventListener('click', () => { ensureAudio(); restartGame(Math.floor(Math.random() * 100000)); });
+el.muteBtn.addEventListener('click', toggleMute);
+
+window.addEventListener('resize', () => {
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+});
+
+// ---------------------------------------------------------------------
+// Main loop
+// ---------------------------------------------------------------------
+function animate(now) {
+    requestAnimationFrame(animate);
+    if (!lastTime) lastTime = now;
+    let dt = Math.min((now - lastTime) / 1000, 0.05);
+    lastTime = now;
+    acc += dt;
+    while (acc >= STEP) {
+        step(STEP);
+        acc -= STEP;
+    }
+    render(dt);
+}
+
+initThree();
+resetGame();
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
